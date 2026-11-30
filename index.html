@@ -1541,7 +1541,37 @@ var STATS_API = {};
     }
     return [c.cap || "", '<div class="clg">' + o + '</div>'];
   }
-  var CH = {tri:cTri, climo:cClimo, pyr:cPyr, bar:cBar, gbar:cGbar, stack:cStack, stackT:cStackT, line:cLine, dumb:cDumb, heat:cHeat};
+  function cSc(t, c){
+    var L = 48, R = SW-14, T0 = 14, B = 252, bg = (c.bg||[]).filter(function(q){ return q[0]!=null && q[1]!=null && (!c.xlog || q[0]>0) && (!c.ylog || q[1]>0); });
+    var pts = [];
+    t.r.forEach(function(r, i){ var x = pn(r[c.x]), y = pn(r[c.y]); if(x==null || y==null) return; pts.push({n:String(r[0]), x:x, y:y, mk:!!(t.mk && t.mk[i])}); });
+    var all = bg.concat(pts.map(function(q){ return [q.x, q.y]; }));
+    function rng(k, lg){
+      var v = all.map(function(q){ return q[k]; }), lo = Math.min.apply(null, v), hi = Math.max.apply(null, v);
+      if(lg){ lo = Math.pow(10, Math.floor(Math.log(lo)/Math.LN10)); hi = Math.pow(10, Math.ceil(Math.log(hi)/Math.LN10)); return {lo:lo, hi:hi, ticks:(function(){ var a = []; for(var e = lo; e<=hi*1.0001; e *= 10) a.push(e); return a; })()}; }
+      var raw = (hi - Math.min(0, lo))/5, mag = Math.pow(10, Math.floor(Math.log(raw)/Math.LN10)), st = [1,2,2.5,5,10].map(function(m){ return m*mag; }).filter(function(m){ return m>=raw; })[0];
+      var l0 = Math.min(0, Math.floor(lo/st)*st), h0 = Math.ceil(hi/st)*st, a = []; for(var e = l0; e<=h0+st/1000; e += st) a.push(Math.round(e/st*1000)/1000*st);
+      return {lo:l0, hi:h0, ticks:a};
+    }
+    var X = rng(0, c.xlog), Y = rng(1, c.ylog);
+    function sx(v){ var f = c.xlog ? (Math.log(v)-Math.log(X.lo))/(Math.log(X.hi)-Math.log(X.lo)) : (v-X.lo)/(X.hi-X.lo); return L + f*(R-L); }
+    function sy(v){ var f = c.ylog ? (Math.log(v)-Math.log(Y.lo))/(Math.log(Y.hi)-Math.log(Y.lo)) : (v-Y.lo)/(Y.hi-Y.lo); return B - f*(B-T0); }
+    function fmt(v){ return v>=1000 ? String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ",") : String(+v.toFixed(2)); }
+    var o = "";
+    X.ticks.forEach(function(v){ var x = sx(v); o += '<line x1="' + x.toFixed(1) + '" y1="' + T0 + '" x2="' + x.toFixed(1) + '" y2="' + B + '" class="gl"/>' + tx(x.toFixed(1), B+13, fmt(v), "cv s", "middle"); });
+    Y.ticks.forEach(function(v){ var y = sy(v); o += '<line x1="' + L + '" y1="' + y.toFixed(1) + '" x2="' + R + '" y2="' + y.toFixed(1) + '" class="gl"/>' + tx(L-4, (y+3).toFixed(1), fmt(v), "cv s", "end"); });
+    o += '<rect x="' + L + '" y="' + T0 + '" width="' + (R-L) + '" height="' + (B-T0) + '" fill="none" class="gl2"/>';
+    bg.forEach(function(q){ o += '<circle cx="' + sx(q[0]).toFixed(1) + '" cy="' + sy(q[1]).toFixed(1) + '" r="2.4" class="f1" fill-opacity="0.55"/>'; });
+    var lbl = "";
+    pts.forEach(function(q){
+      var x = sx(q.x), y = sy(q.y);
+      o += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (q.mk ? 5 : 3) + '" class="f2" stroke="var(--ink)" stroke-width="1.2"/>';
+      lbl += tx((x + (x > R-30 ? -8 : 8)).toFixed(1), (y - 6).toFixed(1), q.n, "cl tb", x > R-30 ? "end" : "start");
+    });
+    o += tx((L+R)/2, B+30, c.xl || "", "cl", "middle") + '<text x="12" y="' + ((T0+B)/2) + '" class="cl" text-anchor="middle" transform="rotate(-90 12 ' + ((T0+B)/2) + ')">' + esc(c.yl || "") + '</text>';
+    return [c.cap || "各点が1つの国(灰色の点は他の国)", svg(B+40, o + lbl)];
+  }
+  var CH = {sc:cSc, tri:cTri, climo:cClimo, pyr:cPyr, bar:cBar, gbar:cGbar, stack:cStack, stackT:cStackT, line:cLine, dumb:cDumb, heat:cHeat};
   function charts(t, tap){
     var cs = t.ch || ((t.rk && t.pc!=null) ? [{type:"bar", v:t.pc, tx:t.pc-1}] : []);
     return cs.map(function(c){
@@ -2280,7 +2310,25 @@ var SQS = [
  stats:[{t:"世界の国別エネルギー・CO₂排出量", rows:["カタール","中国","インド","ブラジル","ドイツ","ナイジェリア"], cols:[0,1,2,3,4]}],
  ex:["{0}は1人当たりのCO₂排出量が35.10t、エネルギー供給量が16,343kgと、表中で突出して多い。天然ガスの産出と輸出が多い、人口の少ないカタールである。",
   "{1}はCO₂排出量が2,763.3百万tと、中国に次いで多い。1人当たりは1.92tと少ない。人口が約14億人のインドである。",
-  "{2}は1人当たりのエネルギー供給量が320kg、CO₂排出量が0.43tと、表中で最も少ない。1人当たりの経済水準が低いナイジェリアである。"]}
+  "{2}は1人当たりのエネルギー供給量が320kg、CO₂排出量が0.43tと、表中で最も少ない。1人当たりの経済水準が低いナイジェリアである。"]},
+{id:"sc1", th:"国別統計", fmt:"perm", kind:"国", ans:["カタール","アイスランド","インド"],
+ intro:"次の図は、世界の国々の1人当たり一次エネルギー供給量と1人当たりCO₂排出量(2023年)を示したもので、A〜Cは、アイスランド、インド、カタールのいずれかである(灰色の点は他の国)。",
+ stats:[{t:"世界の国別エネルギー・CO₂排出量", rows:["カタール","アイスランド","インド"], cols:[0,2,4], m:"g", tt:"1人当たり一次エネルギー供給量と1人当たりCO₂排出量(2023年)", ch:[{type:"sc", x:1, y:2, xl:"1人当たり一次エネルギー供給量(石油換算kg,対数目盛)", yl:"1人当たりCO₂(t)", xlog:true}]}],
+ ex:["{0}は一人当たりのエネルギー供給量(16,343kg)もCO₂排出量(35.10t)も、図中で最も多い。天然ガスの産出と輸出が多い産油・産ガス国で、人口が少ないカタールである。",
+  "{1}は一人当たりのエネルギー供給量が15,919kgと多いが、CO₂排出量は3.88tと少ない。地熱・水力など再生可能エネルギーが電力のほぼすべてをまかなうアイスランドである。エネルギー供給量が同じ水準のカタールとは、CO₂排出量が約9倍違う。",
+  "{2}は一人当たりのエネルギー供給量(763kg)もCO₂排出量(1.92t)も少ない。総量は多いが、人口が約14億人と多く、一人当たりでは小さくなるインドである。"]},
+{id:"sc2", th:"国別統計", fmt:"perm", kind:"国", ans:["日本","ドイツ","エチオピア"],
+ intro:"次の図は、世界の国々の携帯電話契約率とインターネット利用者率(2023年)を示したもので、A〜Cは、エチオピア、ドイツ、日本のいずれかである(灰色の点は他の国)。",
+ stats:[{t:"世界の国別エネルギー・CO₂排出量・通信・観光", rows:["日本","ドイツ","エチオピア"], cols:[0,5,6], m:"g", tt:"携帯電話契約率とインターネット利用者率(2023年)", ch:[{type:"sc", x:1, y:2, xl:"携帯電話契約率(%)", yl:"インターネット利用者率(%)"}]}],
+ ex:["{0}は携帯電話契約率が178.4%と3か国中で最も高い(1人が複数契約を持つため100%を超える)が、インターネット利用者率(87.0%)はドイツより低い。日本である。",
+  "{1}は携帯電話契約率(124.7%)は日本より低いが、インターネット利用者率が92.5%と3か国中で最も高い。ドイツである。",
+  "{2}は携帯電話契約率(57.9%)もインターネット利用者率(19.4%)も、3か国中で最も低い。通信インフラの整備が遅れているエチオピアである。"]},
+{id:"sc3", th:"国別統計", fmt:"perm", kind:"国", ans:["中国","日本","ケニア"],
+ intro:"次の図は、世界の国々の合計特殊出生率と平均寿命(2023年)を示したもので、A〜Cは、ケニア、中国、日本のいずれかである(灰色の点は他の国)。",
+ stats:[{t:"世界の国別人口動態", rows:["中国","日本","ケニア"], cols:[0,7,8], m:"g", tt:"合計特殊出生率と平均寿命(2023年)", ch:[{type:"sc", x:1, y:2, xl:"合計特殊出生率", yl:"平均寿命(歳)"}]}],
+ ex:["{0}は合計特殊出生率が1.00と、3か国中で最も低い。一人っ子政策の影響が残る中国で、日本よりも出生率は低い。平均寿命は78.0歳で日本より短い。",
+  "{1}は平均寿命が84.0歳と3か国中で最も長く、合計特殊出生率は1.20と低い。高齢化が進んだ日本である。",
+  "{2}は合計特殊出生率が3.21と高く、平均寿命が63.6歳と短い。人口増加が続くケニアである。"]}
 
 ];
 var SQM = {rice:"tg",wheat:"tg",soy:"gg",drink:"ggg",crops:"t",sheep:"gg",beef:"gg",pig:"gg",fish:"t",wood:"gg",coal:"tg",oil:"gt",power:"t",gas:"gg",mineral:"gg",car:"tg",food:"gg",ship:"gg",age:"tt",urban:"t",age2:"t",ind2:"t",urban2:"t",rice2:"t",power2:"t",food2:"g",coal2:"t",ene2:"t",corn:"gg",cotton:"gg",tuber:"gg",trop:"gg",bauxite:"gg",oil3:"gg",meat:"gg",butter:"gg",wine:"gg",sugar:"gg",power3:"t",trade2:"t",net2:"t",car2:"t",urban3:"t",gas3:"gg",iron2:"gg",copper3:"t",ship2:"gg",ind3:"t",urban4:"t",power4:"t",peanut:"gg",pop3:"t",tr1:"t",tr2:"t",tr3:"t",tr4:"t",tr5:"t",tr6:"t",tr7:"t",tr8:"g",steel1:"tt",tex1:"ttt",tex2:"gt",port1:"t",port2:"t",tel1:"tt",gni1:"gg",ref1:"tt",pulp1:"gt",forest1:"t",uran1:"tt",tri1:"g",tri2:"g",pyr1:"g",pyr2:"g",fish2:"t",tour1:"t",tour2:"t",tour3:"tt",tour4:"tt",out1:"t",out2:"t",tour5:"t",opec1:"t",opec2:"t",opec3:"t",opec4:"t",jpoil:"t",jpgas:"tg",oilc1:"t",oilc2:"t",bio1:"ggg"};
@@ -2303,7 +2351,7 @@ var SQ = (function(){
     var t = JSON.parse(JSON.stringify(findTable(sp.t)));
     if(sp.from){ t.r = []; sp.from.forEach(function(pre){ t.r = t.r.concat(JSON.parse(JSON.stringify(findTable(pre).r))); }); }
     if(sp.tt!=null) t.t = sp.tt;
-    var rows = t.r;
+    var rows = t.r, full = t.r;
     if(sp.rows){
       var byName = {}; rows.forEach(function(r){ byName[r[0]] = r; });
       var keep = {}; sp.rows.forEach(function(n){ keep[n] = 1; });
@@ -2323,6 +2371,13 @@ var SQ = (function(){
       if(m){ r = r.slice(); r[0] = m; }
       return r;
     });
+    if(sp.ch && sp.ch.some(function(c){ return c.type==="sc"; }) && cols){
+      sp = Object.assign({}, sp); sp.ch = sp.ch.map(function(c){
+        if(c.type!=="sc") return c;
+        var n = Object.assign({}, c), g = function(v){ var x = parseFloat(String(v).replace(/,/g,"")); return isNaN(x) ? null : x; };
+        n.bg = full.map(function(r){ return [g(r[cols[c.x]]), g(r[cols[c.y]])]; }); return n;
+      });
+    }
     var mark = rows.some(function(r){ return r.some(function(c){ return String(c).indexOf("※")>=0; }); }) || t.h.some(function(c){ return String(c).indexOf("※")>=0; });
     t.r = rows; t.tot = null; t.n = mark ? t.n : ""; t.s = ""; t.ch = sp.ch || (sp.cols ? [] : t.ch); t.mode = sp.m || "";
     return t;
