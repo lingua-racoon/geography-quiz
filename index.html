@@ -360,6 +360,11 @@ body.nob .ov-border{display:none}
     <div class="chips" id="region-chips"></div>
     <p id="all-p" style="margin-top:8px"><button class="linkbtn" id="all-on" type="button">すべて選ぶ</button> <button class="linkbtn" id="all-off" type="button">すべて外す</button></p>
 
+    <div id="ans-block">
+      <h2>出題する問題</h2>
+      <div class="chips" id="ans-chips"></div>
+    </div>
+
     <h2>出題数</h2>
     <div class="seg" id="count-seg" role="group" aria-label="出題数">
       <button type="button" data-n="10" aria-pressed="true">10問</button>
@@ -1173,6 +1178,23 @@ function loadWrong(){
 function saveWrong(list){
   try{ localStorage.setItem(KEY, JSON.stringify({wrong:list})); }catch(e){}
 }
+
+/* 既解答の記録(都市・国は名前、統計問題はid) */
+var DKEY = "kt-geo-quiz-done-v1";
+var doneCache = null;
+function loadDone(){
+  if(doneCache) return doneCache;
+  var o = {c:{}, s:{}};
+  try{ var v = JSON.parse(localStorage.getItem(DKEY) || "{}"); (v.c||[]).forEach(function(x){ o.c[x] = 1; }); (v.s||[]).forEach(function(x){ o.s[x] = 1; }); }catch(e){}
+  doneCache = o; return o;
+}
+function markDone(kind, id){
+  var o = loadDone(); if(o[kind][id]) return; o[kind][id] = 1;
+  try{ localStorage.setItem(DKEY, JSON.stringify({c:Object.keys(o.c), s:Object.keys(o.s)})); }catch(e){}
+}
+function isDone(kind, id){ return !!loadDone()[kind][id]; }
+var ansSel = {un:true, dn:true};
+function ansOk(kind, id){ return isDone(kind, id) ? ansSel.dn : ansSel.un; }
 
 /* ---------- 小さな道具 ---------- */
 function $(id){ return document.getElementById(id); }
@@ -3053,8 +3075,8 @@ var SQ = (function(){
         return '<tr><th scope="row" data-c="' + i + '"><button type="button" class="sq-nb" aria-label="選択肢' + (i+1) + '">' + CN[i] + '</button></th>' + o.cells.map(function(c){ return '<td data-c="' + i + '">' + esc(c) + '</td>'; }).join("") + '</tr>';
       }).join("") + '</tbody></table>';
       Array.prototype.forEach.call(box.querySelectorAll(".sq-nb"), function(b, i){ b.addEventListener("click", function(){ pick(i, b); }); });
-    } else if(p.opts.every(function(o){ return /^X (正|誤)、Y (正|誤)$/.test(o.txt); })){
-      var tf = p.opts.map(function(o){ var m = o.txt.match(/^X (.)、Y (.)$/); return [m[1], m[2]]; });
+    } else if(p.opts.every(function(o){ return /^[XＸ] (正|誤)、[YＹ] (正|誤)$/.test(o.txt); })){
+      var tf = p.opts.map(function(o){ var m = o.txt.match(/^[XＸ] (.)、[YＹ] (.)$/); return [m[1], m[2]]; });
       box.innerHTML = '<table class="sq-tbl sq-ttf"><thead><tr><th></th>' + tf.map(function(t, i){ return '<th data-c="' + i + '"><button type="button" class="sq-nb" aria-label="選択肢' + (i+1) + '">' + CN[i] + '</button></th>'; }).join("") + '</tr></thead><tbody>' +
         ["Ｘ","Ｙ"].map(function(r, k){ return '<tr><th scope="row">' + r + '</th>' + tf.map(function(t, i){ return '<td data-c="' + i + '">' + t[k] + '</td>'; }).join("") + '</tr>'; }).join("") + '</tbody></table>';
       Array.prototype.forEach.call(box.querySelectorAll(".sq-nb"), function(b, i){ b.addEventListener("click", function(){ pick(i, b); }); });
@@ -3134,8 +3156,21 @@ var SQ = (function(){
     function end(){ ink.cur = null; }
     sv.addEventListener("pointerup", end); sv.addEventListener("pointercancel", end);
   }
+  /* 正誤判定の問題の「X」「Y」を全角にし、各文を「Ｘ：」「Ｙ：」の形で表示する */
+  function fwXY(t){
+    if(typeof t !== "string") return t;
+    return t.replace(/\n([XY]) /g, function(m, c){ return "\n" + (c==="X" ? "Ｘ" : "Ｙ") + "："; })
+      .replace(/(^|[^A-Za-z{])([XY])(?=[はもがのをと・、）)」 ])/g, function(m, a, c){ return a + (c==="X" ? "Ｘ" : "Ｙ"); });
+  }
+  function fwPrep(p){
+    if(p._fw) return; p._fw = true;
+    p.lead = fwXY(p.lead);
+    if(p.ex) p.ex = p.ex.map(fwXY);
+    if(p.opts) p.opts.forEach(function(o){ if(typeof o.txt === "string") o.txt = fwXY(o.txt); });
+  }
   function render(){
     var p = S.cur, q = p.q;
+    fwPrep(p);
     inkClear(); ink.cur = null; inkSize();
     $("sq-progress").textContent = (S.i+1) + " / " + S.list.length;
     $("sq-score").textContent = "正解 " + S.ok;
@@ -3235,6 +3270,7 @@ var SQ = (function(){
     if(S.ans) return; S.ans = true;
     var p = S.cur, ok = p.opts[i].ok;
     if(ok) S.ok++;
+    if(p.q && p.q.id) markDone("s", p.q.id);
     var bs = $("sq-opts").querySelectorAll(".sq-nb, .sq-opt");
     function colMark(k, cl){ Array.prototype.forEach.call($("sq-opts").querySelectorAll('[data-c="' + k + '"]'), function(e){ e.classList.add(cl); }); }
     for(var k = 0; k<bs.length; k++){ bs[k].disabled = true; if(p.opts[k].ok){ bs[k].classList.add("ok"); colMark(k, "ok"); } }
@@ -3285,7 +3321,7 @@ var SQ = (function(){
   function genres(){ var o = [], c = {}; SQS.forEach(function(q){ if(!c[q.th]){ c[q.th] = 0; o.push(q.th); } c[q.th]++; });
     o.sort(function(x, y){ var i = TH_ORDER.indexOf(x), j = TH_ORDER.indexOf(y); return (i<0?99:i) - (j<0?99:j); });
     return o.map(function(g){ return {g:g, n:c[g]}; }); }
-  function pool(ths){ return SQS.filter(function(q){ return !ths || ths.indexOf(q.th)>=0; }); }
+  function pool(ths, all){ return SQS.filter(function(q){ return (!ths || ths.indexOf(q.th)>=0) && (all || ansOk("s", q.id)); }); }
   var LAST = {n:10, ths:null};
   function again(){ start(LAST.n, LAST.ths); }
   function start(n, ths){
@@ -3332,13 +3368,25 @@ function buildSqChips(){
   var box = $("sq-genres"); box.innerHTML = "";
   SQ.genres().forEach(function(x){
     var b = document.createElement("button"); b.type = "button"; b.className = "chip";
-    b.setAttribute("aria-pressed", sqSel[x.g]!==false ? "true":"false"); b.textContent = x.g + "(" + x.n + ")";
+    b.setAttribute("aria-pressed", sqSel[x.g]!==false ? "true":"false"); b.innerHTML = esc(x.g) + '<span class="n">' + x.n + '</span>';
     b.addEventListener("click", function(){ sqSel[x.g] = sqSel[x.g]===false; b.setAttribute("aria-pressed", sqSel[x.g]!==false ? "true":"false"); refreshStart(); });
     box.appendChild(b);
   });
 }
 $("sq-all-on").addEventListener("click", function(){ sqSel = {}; buildSqChips(); refreshStart(); });
 $("sq-all-off").addEventListener("click", function(){ SQ.genres().forEach(function(x){ sqSel[x.g] = false; }); buildSqChips(); refreshStart(); });
+function buildAnsChips(isS){
+  var un = 0, dn = 0;
+  if(isS){ SQ.pool(sqThs(), true).forEach(function(q){ if(isDone("s", q.id)) dn++; else un++; }); }
+  else{ items().forEach(function(c){ if(!(inScope(c) && state.regions[groupOf(c)])) return; if(isDone("c", wid(c))) dn++; else un++; }); }
+  var box = $("ans-chips"); box.innerHTML = "";
+  [["un","未解答",un],["dn","既解答",dn]].forEach(function(x){
+    var b = document.createElement("button"); b.type = "button"; b.className = "chip";
+    b.setAttribute("aria-pressed", ansSel[x[0]] ? "true" : "false"); b.innerHTML = x[1] + '<span class="n">' + x[2] + '</span>';
+    b.addEventListener("click", function(){ ansSel[x[0]] = !ansSel[x[0]]; refreshStart(); });
+    box.appendChild(b);
+  });
+}
 function refreshStart(){
   var isL = state.mode==="legend", isS = state.mode==="stat";
   /* 分布問題には「全問」は意味がないので隠す */
@@ -3352,6 +3400,8 @@ function refreshStart(){
     }
   }
   $("lg-block").hidden = !isL; $("sq-block").hidden = !isS;
+  $("ans-block").hidden = isL;
+  if(!isL) buildAnsChips(isS);
   $("region-h2").hidden = isL || isS; $("region-chips").hidden = isL || isS; $("all-p").hidden = isL || isS;
   if(isS){
     $("src-block").hidden = true; $("start-weak").hidden = true;
@@ -3369,7 +3419,7 @@ function refreshStart(){
     return;
   }
   var isC = state.mode==="country";
-  var total = items().filter(function(c){ return inScope(c) && state.regions[groupOf(c)]; }).length;
+  var total = items().filter(function(c){ return inScope(c) && state.regions[groupOf(c)] && ansOk("c", wid(c)); }).length;
   $("start").disabled = total===0;
   $("start").textContent = "スタート(" + total + "問から出題)";
   $("src-block").hidden = true;
@@ -3430,7 +3480,7 @@ function startQuiz(weak){
     var ids = weakIds();
     pool = items().filter(function(c){ return ids.indexOf(wid(c))>=0; });
   }else{
-    pool = items().filter(function(c){ return state.regions[groupOf(c)] && inScope(c); });
+    pool = items().filter(function(c){ return state.regions[groupOf(c)] && inScope(c) && ansOk("c", wid(c)); });
   }
   pool = shuffle(pool);
   if(!weak && state.count>0) pool = pool.slice(0, state.count);
@@ -3477,6 +3527,7 @@ function answer(name){
   state.answered = true;
   var city = state.pool[state.idx];
   var right = (name===city.c || (city.alt && city.alt.indexOf(name)>=0));
+  markDone("c", wid(city));
   var wrong = loadWrong();
   if(right){
     state.score++;
