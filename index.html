@@ -3268,7 +3268,23 @@ var SQ = (function(){
     STATS.G.forEach(function(g){ if(nmG) return; g.tables.forEach(function(t){ if(!nmG && t.t.indexOf(q.stats[0].t)===0) nmG = g.name; }); });
     if(nmG) q.th = nmG;
   });
-  function genres(){ var o = [], c = {}; SQS.forEach(function(q){ if(!c[q.th]){ c[q.th] = 0; o.push(q.th); } c[q.th]++; }); return o.map(function(g){ return {g:g, n:c[g]}; }); }
+  /* ジャンルの整理: 細かく分かれた分類を大きなまとまりにする */
+  var TH_MERGE = {
+    "穀物・いも・豆類":"農作物・農業","果樹・嗜好作物":"農作物・農業","工芸作物・油脂":"農作物・農業","農作物":"農作物・農業","農業全般":"農作物・農業",
+    "畜産物":"畜産物・水産物・林産物","水産物":"畜産物・水産物・林産物","林産物":"畜産物・水産物・林産物",
+    "石炭":"エネルギー","原油":"エネルギー","天然ガス":"エネルギー","エネルギー総合・発電":"エネルギー",
+    "金属鉱物":"鉱物","その他の鉱物":"鉱物",
+    "金属工業":"工業","繊維工業":"工業","機械工業・日本の工業":"工業",
+    "貿易":"貿易・通信・輸送","海運・空運":"貿易・通信・輸送","情報通信":"貿易・通信・輸送",
+    "産業構造・都市":"国別統計・社会経済","国別統計":"国別統計・社会経済","社会・経済":"国別統計・社会経済",
+    "環境問題":"環境問題・難民","難民・避難民":"環境問題・難民",
+    "雨温図":"気候・植生・土壌","日本":"日本の地誌"
+  };
+  var TH_ORDER = ["地形","気候・植生・土壌","人口","都市・村落","国別統計・社会経済","農作物・農業","畜産物・水産物・林産物","エネルギー","鉱物","工業","貿易・通信・輸送","観光","環境問題・難民","日本の地誌","世界の地誌","国際機構","民族・言語・宗教","防災・地図・GIS"];
+  SQS.forEach(function(q){ if(TH_MERGE[q.th]) q.th = TH_MERGE[q.th]; });
+  function genres(){ var o = [], c = {}; SQS.forEach(function(q){ if(!c[q.th]){ c[q.th] = 0; o.push(q.th); } c[q.th]++; });
+    o.sort(function(x, y){ var i = TH_ORDER.indexOf(x), j = TH_ORDER.indexOf(y); return (i<0?99:i) - (j<0?99:j); });
+    return o.map(function(g){ return {g:g, n:c[g]}; }); }
   function pool(ths){ return SQS.filter(function(q){ return !ths || ths.indexOf(q.th)>=0; }); }
   var LAST = {n:10, ths:null};
   function again(){ start(LAST.n, LAST.ths); }
@@ -3325,6 +3341,16 @@ $("sq-all-on").addEventListener("click", function(){ sqSel = {}; buildSqChips();
 $("sq-all-off").addEventListener("click", function(){ SQ.genres().forEach(function(x){ sqSel[x.g] = false; }); buildSqChips(); refreshStart(); });
 function refreshStart(){
   var isL = state.mode==="legend", isS = state.mode==="stat";
+  /* 分布問題には「全問」は意味がないので隠す */
+  var allBtn = $("count-seg").querySelector('button[data-n="0"]');
+  if(allBtn){
+    allBtn.hidden = isL;
+    if(isL && state.count===0){
+      state.count = 10;
+      Array.prototype.forEach.call($("count-seg").querySelectorAll("button"), function(x){ x.setAttribute("aria-pressed", x.getAttribute("data-n")==="10" ? "true":"false"); });
+      $("count-custom").hidden = true;
+    }
+  }
   $("lg-block").hidden = !isL; $("sq-block").hidden = !isS;
   $("region-h2").hidden = isL || isS; $("region-chips").hidden = isL || isS; $("all-p").hidden = isL || isS;
   if(isS){
