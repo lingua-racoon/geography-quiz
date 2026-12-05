@@ -124,6 +124,10 @@ p{margin:0 0 10px}
 .ctable{width:100%; border-collapse:collapse; font-size:13px; margin-top:10px}
 .ctable th,.ctable td{border:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:top}
 .ctable th{background:var(--surface); color:var(--muted); font-weight:700}
+.memo{margin:16px 0 8px}
+.memo label{display:block; font-size:13px; font-weight:700; color:var(--accent); margin-bottom:4px}
+.memo textarea{width:100%; box-sizing:border-box; min-height:84px; padding:10px 12px; font:inherit; font-size:16px; line-height:1.6; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); resize:vertical}
+.memo .memo-st{display:block; min-height:1.2em; font-size:12px; color:var(--muted); margin-top:2px}
 .cnt-in{width:5.5em; margin-left:8px; padding:8px 10px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink)}
 .relpie{display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center}
 .relpie svg{flex:none}
@@ -1184,17 +1188,57 @@ var DKEY = "kt-geo-quiz-done-v1";
 var doneCache = null;
 function loadDone(){
   if(doneCache) return doneCache;
-  var o = {c:{}, s:{}};
-  try{ var v = JSON.parse(localStorage.getItem(DKEY) || "{}"); (v.c||[]).forEach(function(x){ o.c[x] = 1; }); (v.s||[]).forEach(function(x){ o.s[x] = 1; }); }catch(e){}
+  var o = {c:{}, s:{}, wc:{}, ws:{}};
+  try{ var v = JSON.parse(localStorage.getItem(DKEY) || "{}"); (v.c||[]).forEach(function(x){ o.c[x] = 1; }); (v.s||[]).forEach(function(x){ o.s[x] = 1; }); (v.wc||[]).forEach(function(x){ o.wc[x] = 1; }); (v.ws||[]).forEach(function(x){ o.ws[x] = 1; }); }catch(e){}
+  /* 以前から「間違えた問題」に入っている都市・国は、誤答として扱う */
+  loadWrong().forEach(function(x){ o.wc[x] = 1; });
   doneCache = o; return o;
 }
+function persistDone(){
+  var o = loadDone();
+  try{ localStorage.setItem(DKEY, JSON.stringify({c:Object.keys(o.c), s:Object.keys(o.s), wc:Object.keys(o.wc), ws:Object.keys(o.ws)})); }catch(e){}
+}
 function markDone(kind, id){
-  var o = loadDone(); if(o[kind][id]) return; o[kind][id] = 1;
-  try{ localStorage.setItem(DKEY, JSON.stringify({c:Object.keys(o.c), s:Object.keys(o.s)})); }catch(e){}
+  var o = loadDone(); if(o[kind][id]) return; o[kind][id] = 1; persistDone();
+}
+function markWrongEver(kind, id){
+  var o = loadDone(), k = "w" + kind; if(o[k][id]) return; o[k][id] = 1; persistDone();
 }
 function isDone(kind, id){ return !!loadDone()[kind][id]; }
-var ansSel = {un:true, dn:true};
-function ansOk(kind, id){ return isDone(kind, id) ? ansSel.dn : ansSel.un; }
+function isWrongEver(kind, id){ return !!loadDone()["w" + kind][id]; }
+/* 問題ごとのメモ(この端末のブラウザに保存) */
+var NKEY = "kt-geo-quiz-notes-v1";
+var noteCache = null;
+function loadNotes(){
+  if(noteCache) return noteCache;
+  try{ noteCache = JSON.parse(localStorage.getItem(NKEY) || "{}") || {}; }catch(e){ noteCache = {}; }
+  return noteCache;
+}
+function saveNote(k, t){
+  var o = loadNotes();
+  if(t.trim()) o[k] = t; else delete o[k];
+  try{ localStorage.setItem(NKEY, JSON.stringify(o)); return true; }catch(e){ return false; }
+}
+function memoHtml(k){
+  var t = loadNotes()[k] || "";
+  return '<div class="memo" data-k="' + esc(k) + '"><label>メモ' + (t ? '(保存済み)' : '') + '</label><textarea rows="3" placeholder="この問題へのメモ(自動で保存され、次に解いたときも表示されます)">' + esc(t) + '</textarea><span class="memo-st" aria-live="polite"></span></div>';
+}
+function memoBind(root){
+  var m = root.querySelector(".memo"); if(!m) return;
+  var ta = m.querySelector("textarea"), st = m.querySelector(".memo-st"), lb = m.querySelector("label"), tm = null;
+  function save(){
+    var ok = saveNote(m.getAttribute("data-k"), ta.value);
+    st.textContent = ok ? (ta.value.trim() ? "保存しました" : "メモを削除しました") : "保存できませんでした(この環境では保存が使えません)";
+    lb.textContent = "メモ" + (ta.value.trim() && ok ? "(保存済み)" : "");
+  }
+  ta.addEventListener("input", function(){ st.textContent = "入力中…"; clearTimeout(tm); tm = setTimeout(save, 500); });
+  ta.addEventListener("blur", function(){ clearTimeout(tm); if(st.textContent==="入力中…") save(); });
+}
+var ansSel = {un:true, dn:true, wr:false};
+function ansOk(kind, id){
+  var d = isDone(kind, id);
+  return d ? (ansSel.dn || (ansSel.wr && isWrongEver(kind, id))) : ansSel.un;
+}
 
 /* ---------- 小さな道具 ---------- */
 function $(id){ return document.getElementById(id); }
@@ -2950,7 +2994,43 @@ var SQS = [
 {"id":"ph100","th":"畜産物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、酪農と牧畜について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX 酪農は、牛乳が傷みやすいため、大都市の近くや、冷涼で牧草が育つ地域で行われやすい。\nY デンマークやオランダの酪農は、国内向けの生産が中心で、バターやチーズの輸出量はごくわずかである。","ex":["Xは正しい。牛乳は傷みやすく、輸送に手間がかかるため、大都市の近くや、冷涼で牧草が育つ地域で酪農が行われやすい。","Yは誤り。デンマークやオランダは、酪農が盛んで、バターやチーズなどの乳製品を、ヨーロッパを中心に多く輸出している。"],"opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":1,"fix":true},
 {"id":"ph101","th":"畜産物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、世界の牧畜について述べた文である。適当でないものを一つ選べ。","opts":["モンゴルのステップでは、羊・ヤギ・馬などを飼育する遊牧が行われ、移動式の住居(ゲル)が利用されてきた。","アルゼンチンのパンパでは、牛の放牧が盛んで、牛肉の輸出が行われている。","オーストラリアの内陸部では、被圧地下水を利用して、牧羊や牧牛が行われている。","ヨーロッパのアルプス地方で行われる移牧は、夏と冬で、家畜を山麓から海岸の低地へと、水平方向に移動させる牧畜である。"],"ans":3,"ex":["アルプス地方の移牧は、夏は高地の牧場で、冬は谷の村で、家畜を飼う垂直方向の移動である。水平方向に海岸の低地へ移動するのではない。","モンゴルのステップでは遊牧が行われる。パンパは牛の放牧が盛んである。オーストラリアの内陸部では、被圧地下水を利用して牧羊や牧牛が行われている。"]},
 {"id":"ph102","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、鉱産資源について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX ボーキサイトは、熱帯や亜熱帯の地域で、岩石の風化が進んでできる鉱石で、オーストラリアやギニアなどで多く産出される。\nY 銅鉱の産出量が世界最大の国は、アメリカ合衆国である。","ex":["Xは正しい。ボーキサイトは、熱帯や亜熱帯の高温多雨の地域で、岩石の風化が進んで、アルミニウム分が残ってできた鉱石である。オーストラリアやギニア、中国などで多く産出される。","Yは誤り。銅鉱の産出量が世界最大の国は、チリである。チリの産出量は、世界の約4分の1を占める。"],"opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":1,"fix":true},
-{"id":"ph103","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、鉱産資源の産出について述べた文である。適当でないものを一つ選べ。","opts":["オーストラリアの西部のピルバラ地区では、鉄鉱石の大規模な露天掘りが行われている。","ニッケル鉱の産出量は、近年、インドネシアが世界最大である。","ウラン鉱の産出量は、カザフスタンが世界最大である。","ダイヤモンドの産出量は、ボツワナが世界最大である。"],"ans":3,"ex":["ダイヤモンドの産出量が世界最大の国は、ロシアである。ボツワナは第2位である。","ピルバラ地区は、鉄鉱石の産地である。ニッケル鉱はインドネシア、ウラン鉱はカザフスタンが、それぞれ世界最大の産出国である。"]}
+{"id":"ph103","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、鉱産資源の産出について述べた文である。適当でないものを一つ選べ。","opts":["オーストラリアの西部のピルバラ地区では、鉄鉱石の大規模な露天掘りが行われている。","ニッケル鉱の産出量は、近年、インドネシアが世界最大である。","ウラン鉱の産出量は、カザフスタンが世界最大である。","ダイヤモンドの産出量は、ボツワナが世界最大である。"],"ans":3,"ex":["ダイヤモンドの産出量が世界最大の国は、ロシアである。ボツワナは第2位である。","ピルバラ地区は、鉄鉱石の産地である。ニッケル鉱はインドネシア、ウラン鉱はカザフスタンが、それぞれ世界最大の産出国である。"]},
+{"id":"ph104","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、鉱産資源の分布について述べた文である。適当でないものを一つ選べ。","opts":["銅鉱や錫鉱などの金属資源は、新期造山帯に多く分布している。","鉄鉱石の大規模な鉱床は、古い岩盤からなる安定陸塊に多く分布している。","石炭は、古期造山帯や安定陸塊の地層に多く分布している。","原油は、先カンブリア時代の古い岩盤からなる楯状地に多く埋蔵されている。"],"ans":3,"ex":["原油は、生物の遺骸が堆積してできた堆積岩の地層に埋蔵される。楯状地は古い岩盤が地表に出た地域で、堆積岩の地層が少ないため、原油はほとんど産出しない。","原油は、堆積岩の地層が褶曲した部分や、大きな堆積盆地に多い。"]},
+{"id":"ph105","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、アルミニウムとその原料について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX ボーキサイトは、風化が進んだ熱帯の土壌地域に多く分布し、アルミニウムの原料となる。\nY アルミニウムの精錬は、電力をほとんど使わないので、電力料金は立地に影響しない。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":1,"ex":["Xは正しい。ボーキサイトは、熱帯のラトソルのように、風化が進んで鉄やアルミニウムが残った土壌の地域に多い。","Yは誤り。アルミニウムの精錬には大量の電力が必要で、電力が安い地域に精錬工場が立地しやすい。"],"fix":true},
+{"id":"ph106","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、レアメタルについて述べた文である。最も適当なものを一つ選べ。","opts":["レアメタルは、埋蔵量が少なかったり、取り出すのが難しかったりする金属で、ハイテク製品の製造に利用される。","鉄、銅、アルミニウムは、代表的なレアメタルである。","レアメタルの産出国は世界中に広く分散していて、供給が不安定になる心配はない。","日本は、レアメタルのほとんどを国内の鉱山で産出している。"],"ans":0,"ex":["レアメタルは、産出する国が限られるものが多く、スマートフォンや電気自動車などの製造に欠かせない。","鉄、銅、アルミニウムは、大量に使われる金属で、レアメタルではない。日本は、レアメタルのほとんどを輸入に頼っている。"]},
+{"id":"ph107","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、日本の鉱産資源の輸入について述べた文である。適当でないものを一つ選べ。","opts":["鉄鉱石は、オーストラリアやブラジルからの輸入が多い。","原油は、西アジアの国々からの輸入が大部分を占める。","石炭は、オーストラリアやインドネシアなどからの輸入が多い。","銅鉱石は、国内の鉱山で産出するものが、大部分を占めている。"],"ans":3,"ex":["日本の国内の鉱山は、ほとんど閉山している。銅鉱石は、チリやインドネシアなどからの輸入に頼っている。","日本は、鉱産資源の大部分を輸入している。"]},
+{"id":"ph108","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、都市鉱山と鉱産資源について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX 都市鉱山とは、都市の地下に埋まっている鉱山のことで、日本では金や銅が大量に採掘されている。\nY 鉱産資源は、使えば減る有限の資源であるため、リサイクルや省資源が重要である。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":2,"ex":["Xは誤り。都市鉱山とは、廃棄された家電製品や電子機器などに含まれる金属資源を、鉱山にたとえた言葉である。地下の鉱山のことではない。","Yは正しい。鉱産資源は再生できない資源で、使えば減っていくため、リサイクルなどによる有効な利用が求められる。"],"fix":true},
+{"id":"ph109","th":"鉱物","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、資源ナショナリズムについて述べた文である。最も適当なものを一つ選べ。","opts":["自国の資源を自国の管理のもとに置き、資源から得られる利益を自国の発展に生かそうとする動きである。","先進国が、途上国に鉱山を開発させて、資源を安く輸入しようとする動きである。","資源をもつ国が、自国の資源を無償で世界の国々に提供しようとする動きである。","資源の輸出入をすべて禁止し、国際市場から完全に退くことを目的とする動きである。"],"ans":0,"ex":["資源ナショナリズムとは、資源をもつ国が、外国の企業が握っていた資源の権益を自国のものにしようとする動きである。OPEC(石油輸出国機構)の結成などが例である。"]},
+{"id":"ph110","th":"工業","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、工業の立地について述べた文である。適当でないものを一つ選べ。","opts":["セメント工業は、原料の石灰石が製品にすると大きく軽くなるため、原料産地の近くに立地しやすい。","清涼飲料やビールの工場は、製品が重く、水が主原料なので、市場の近くに立地しやすい。","半導体などの電子部品は、軽くて高価で、輸送費の影響が小さいため、技術者を得やすい場所や空港の近くに立地しやすい。","自動車の組立工業は、部品を供給する関連工場が少ない地域に、1つだけで立地しやすい。"],"ans":3,"ex":["自動車の組立工業は、多くの部品が必要で、部品工場が組立工場の周辺に集まる。関連する工場が集まる地域に立地しやすい。","工業の立地は、原料や製品の重さ、輸送費、労働力などによって決まる。"]},
+{"id":"ph111","th":"工業","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、鉄鋼業について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX 鉄鋼業は、かつては石炭や鉄鉱石の産地に立地したが、近年は原料を輸入しやすい臨海部に立地する例が多い。\nY 日本の鉄鋼業は、鉄鉱石や石炭の大部分を国内で産出して、まかなっている。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":1,"ex":["Xは正しい。鉄鋼業は、重い原料を大量に使う。船で原料を輸入する国では、港に近い臨海部に製鉄所が立地しやすい。","Yは誤り。日本は、鉄鉱石や原料炭のほとんどを、オーストラリアやブラジルなどから輸入している。"],"fix":true},
+{"id":"ph112","th":"工業","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、工業の分類と特色について述べた文である。最も適当なものを一つ選べ。","opts":["機械工業は、多くの部品を組み合わせてつくる組立型の工業で、関連する工場が集積しやすい。","繊維工業は、重化学工業に分類される。","石油化学工業は、軽工業に分類される。","食料品工業は、重工業に分類される。"],"ans":0,"ex":["機械工業は、自動車や電気機械のように、数多くの部品を組み立てる。繊維工業と食料品工業は軽工業、石油化学工業は重化学工業である。"]},
+{"id":"ph113","th":"工業","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、先進国の工業の変化について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX 労働集約型の工業は、機械化が進んでいて、人件費の安さが立地条件になりにくい。\nY 産業の空洞化とは、工場が海外へ移り、国内の製造業の雇用が減る現象である。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":2,"ex":["Xは誤り。労働集約型の工業は、多くの労働力を必要とするため、人件費の安い国や地域に移りやすい。","Yは正しい。先進国では、人件費の上昇などで、工場が人件費の安い国へ移り、国内の製造業が衰える産業の空洞化が起こった。"],"fix":true},
+{"id":"ph114","th":"工業","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、世界の工業地域について述べた文である。適当でないものを一つ選べ。","opts":["ドイツのルール工業地域は、石炭の産地を背景に、鉄鋼業を中心として発達した。","アメリカ合衆国のピッツバーグは、石炭を背景に鉄鋼業が発達した。","アメリカ合衆国のシリコンヴァレーは、半導体や情報通信関連の企業が集まっている。","アメリカ合衆国のサンベルトは、北緯37度以北にあり、五大湖周辺の鉄鋼業を中心に発達した地域である。"],"ans":3,"ex":["サンベルトは、北緯37度以南の地域で、情報通信、航空宇宙などの先端技術産業が発達した。五大湖周辺の鉄鋼業を中心とした地域は、かつて工業の中心だったが、のちに衰退した。"]},
+{"id":"ph115","th":"工業","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、日本の工業が太平洋ベルトに集中している理由について述べた文である。適当でないものを一つ選べ。","opts":["原料や燃料を輸入するのに便利な港湾が多い。","大きな消費地(市場)が近くにある。","平野や、海を埋め立てた土地が、工業用地として利用しやすい。","工業の原料の石炭や石油が、太平洋ベルトで大量に産出される。"],"ans":3,"ex":["日本は、石炭や石油などのエネルギー資源のほとんどを輸入に頼っている。国内で大量に産出されているわけではない。","原料を輸入して製品を輸出する加工貿易に適した、港湾に近い地域に工業が集まった。"]},
+{"id":"ph116","th":"環境問題・難民","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、酸性雨について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX 酸性雨は、硫黄酸化物や窒素酸化物などの大気汚染物質が原因で、国境を越えて被害が出ることがある。\nY 酸性雨の被害は、原因となる物質を排出した国の中に限られる。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":1,"ex":["Xは正しい。大気汚染物質は風に運ばれ、排出した国から離れた国に雨や雪となって降る。ヨーロッパでは、国境を越えた被害が問題になった。","Yは誤り。酸性雨の原因物質は、風で国境を越えて運ばれるため、排出国以外の国にも被害が及ぶ。"],"fix":true},
+{"id":"ph117","th":"環境問題・難民","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、砂漠化と森林の減少について述べた文である。適当でないものを一つ選べ。","opts":["砂漠化は、過放牧や過耕作、薪炭材の過剰な採取などの人間の活動が、原因の一つになっている。","アフリカのサヘルは、砂漠化が深刻な地域の一つである。","熱帯林は、農地や放牧地への転換などによって減少している。","砂漠化は、気候の変動のみが原因で、人間の活動は関係していない。"],"ans":3,"ex":["砂漠化は、干ばつなどの気候の変動と、過放牧や過耕作などの人間の活動の、両方が原因となる。","砂漠化は、乾燥地域や半乾燥地域で、土地が荒れて農業や牧畜ができなくなる現象である。"]},
+{"id":"ph118","th":"環境問題・難民","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、地球温暖化について述べた文である。最も適当なものを一つ選べ。","opts":["温室効果ガスには、二酸化炭素のほか、メタンなどがある。","地球温暖化の主な原因は、オゾン層の破壊である。","地球温暖化が進むと、海面が下がるため、ツバルなどの島国の面積が広がる。","地球温暖化が進むと、北極海の海氷が増加して、航路が閉ざされる。"],"ans":0,"ex":["地球温暖化は、二酸化炭素などの温室効果ガスが増えて、地表付近の気温が上がる現象である。オゾン層の破壊は、紫外線の増加につながる別の問題である。","温暖化が進むと、氷が溶けたり海水が膨張したりして、海面は上昇する。島国では、水没の危険が高まる。"]},
+{"id":"ph119","th":"環境問題・難民","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、地球温暖化への国際的な取り組みについて述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX パリ協定は、先進国だけに温室効果ガスの削減を義務づけ、途上国は対象としていない。\nY 京都議定書は、先進国に温室効果ガスの削減目標を課した。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":2,"ex":["Xは誤り。パリ協定は、先進国だけでなく、途上国を含む多くの国が、温室効果ガスの排出削減に取り組むことを定めている。","Yは正しい。京都議定書は、1997年に採択され、先進国に温室効果ガスの削減の数値目標を課した。"],"fix":true},
+{"id":"ph120","th":"環境問題・難民","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、難民・避難民について述べた文である。適当でないものを一つ選べ。","opts":["難民は、人種、宗教、政治的意見などを理由に迫害を受けるおそれがあって、国外に逃れた人々である。","紛争などで住む場所を追われても、国内にとどまっている人々は、国内避難民と呼ばれる。","シリア内戦では、周辺のトルコやレバノンなどに、多くの難民が逃れた。","世界の難民の大部分は、先進国が受け入れていて、途上国の受け入れは少ない。"],"ans":3,"ex":["世界の難民の多くは、出身国の隣国などの途上国に逃れている。受け入れ負担が途上国に集中していることが問題になっている。","難民の保護や支援は、国連難民高等弁務官事務所(UNHCR)が中心となって行っている。"]},
+{"id":"ph121","th":"環境問題・難民","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、環境に関する国際的な条約について述べた文である。適当でないものを一つ選べ。","opts":["ラムサール条約は、水鳥の生息地となる湿地を保全するための条約である。","ワシントン条約は、絶滅のおそれのある野生動植物の国際取引を規制する条約である。","バーゼル条約は、有害廃棄物の国境を越える移動を規制する条約である。","ワシントン条約は、オゾン層を破壊する物質の生産を規制する条約である。"],"ans":3,"ex":["オゾン層を破壊する物質を規制しているのは、モントリオール議定書である。ワシントン条約は、野生動植物の取引を規制している。"]},
+{"id":"ph122","th":"国際機構","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、国際連合について述べた文である。適当でないものを一つ選べ。","opts":["安全保障理事会の常任理事国は、アメリカ合衆国、イギリス、フランス、ロシア、中国の5か国である。","安全保障理事会の常任理事国は、重要な議題について、拒否権をもつ。","総会では、すべての加盟国が、1国1票の投票権をもつ。","国連のすべての加盟国が、常任理事国と同じ拒否権をもつ。"],"ans":3,"ex":["拒否権をもつのは、安全保障理事会の常任理事国の5か国だけである。総会では、1国1票である。"]},
+{"id":"ph123","th":"国際機構","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、ASEAN(東南アジア諸国連合)について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX ASEANの本部は、タイのバンコクにある。\nY ASEANの加盟国には、仏教徒が多い国、イスラム教徒が多い国、キリスト教徒が多い国があり、宗教は多様である。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":2,"ex":["Xは誤り。ASEANの本部は、インドネシアのジャカルタにある。","Yは正しい。タイやミャンマーなどは仏教徒、インドネシアやマレーシアなどはイスラム教徒、フィリピンなどはキリスト教徒が多い。"],"fix":true},
+{"id":"ph124","th":"国際機構","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、地域統合や経済協力の枠組みについて述べた文である。適当でないものを一つ選べ。","opts":["USMCA(米国・メキシコ・カナダ協定)は、北アメリカの3か国による貿易協定である。","APECは、アジア太平洋地域の国や地域が参加する経済協力の枠組みである。","AUは、アフリカの国々による地域機構である。","MERCOSURは、東南アジアの国々が結成した地域経済統合である。"],"ans":3,"ex":["MERCOSUR(南米南部共同市場)は、ブラジルやアルゼンチンなど、南アメリカの国々が結成した地域経済統合である。"]},
+{"id":"ph125","th":"国際機構","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、ユーロについて述べた文である。最も適当なものを一つ選べ。","opts":["EUの加盟国の中には、ユーロを導入していない国もある。","EUのすべての加盟国が、ユーロを導入している。","イギリスは、現在もEUの加盟国であり、ユーロを導入している。","ユーロは、EUに加盟していない国でのみ使われる通貨である。"],"ans":0,"ex":["デンマークやスウェーデンなどのように、EUに加盟していても、ユーロを導入していない国がある。イギリスは2020年にEUを離脱した。"]},
+{"id":"ph126","th":"国際機構","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、OPEC(石油輸出国機構)について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX OPECは、石油の消費国が、価格を安くするために結成した組織である。\nY OPECには、西アジアのほか、アフリカや南アメリカの産油国も加盟している。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":2,"ex":["Xは誤り。OPECは、産油国が、原油の生産量や価格を調整して、自国の利益を守るために結成した組織である。","Yは正しい。加盟国には、サウジアラビアやイランのほか、ナイジェリアやアルジェリア、ベネズエラなどがある。"],"fix":true},
+{"id":"ph127","th":"国際機構","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、国際機関の役割について述べた文である。適当でないものを一つ選べ。","opts":["WTOは、貿易のルールづくりや、貿易をめぐる紛争の解決にあたる。","IMFは、国際通貨の安定のため、国際収支が悪化した国などに融資を行う。","UNHCRは、難民の保護と支援にあたる。","WHOは、教育・科学・文化を通じて、平和を築くことを目的にしている。"],"ans":3,"ex":["教育・科学・文化を通じて平和を築くことを目的にしているのは、ユネスコ(UNESCO)である。WHOは、世界保健機関で、感染症対策など、人々の健康を守る機関である。"]},
+{"id":"ph128","th":"民族・言語・宗教","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、世界の宗教について述べた文である。適当でないものを一つ選べ。","opts":["仏教は、東南アジアの大陸部やスリランカでは上座部仏教が、東アジアでは大乗仏教が、それぞれ主に信仰されている。","ヒンドゥー教は、インドを中心に信仰され、カースト制と結びついている。","イスラームでは、飲酒や、豚肉を食べることが禁じられている。","キリスト教のうち、プロテスタントは、南ヨーロッパに多い。"],"ans":3,"ex":["南ヨーロッパには、カトリックが多い。プロテスタントは、北西ヨーロッパやアメリカ合衆国などに多い。"]},
+{"id":"ph129","th":"民族・言語・宗教","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、ヨーロッパの言語について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX ヨーロッパでは、北西部にラテン系言語が、南部にゲルマン系言語が、主に分布している。\nY ヨーロッパでは、ロシアなどの東部を中心に、スラブ系言語が分布している。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":2,"ex":["Xは誤り。ゲルマン系言語(英語、ドイツ語など)は北西部に、ラテン系言語(フランス語、スペイン語、イタリア語など)は南部に分布していて、説明が逆になっている。","Yは正しい。ロシア語、ポーランド語、チェコ語などは、スラブ系言語である。"],"fix":true},
+{"id":"ph130","th":"民族・言語・宗教","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、言語と民族の問題について述べた文である。最も適当なものを一つ選べ。","opts":["ベルギーでは、北部でオランダ語系のフラマン語、南部でフランス語が主に使われ、言語の違いによる対立がある。","カナダのケベック州では、英語が主に使われている。","スイスでは、ドイツ語だけが公用語である。","スペインでは、スペイン語以外の言語は使われていない。"],"ans":0,"ex":["ベルギーは、北部のフラマン語地域と、南部のワロン語(フランス語)地域に分かれている。ケベック州はフランス語が主で、スイスの公用語は4つ、スペインにはカタルーニャ語などもある。"]},
+{"id":"ph131","th":"民族・言語・宗教","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、民族と国家について述べた文である。適当でないものを一つ選べ。","opts":["民族の分布と国境が一致しない場合、民族をめぐる紛争が起こりやすい。","クルド人は、トルコ、イラク、イランなどにまたがって居住していて、独自の国家をもたない。","インドは、多くの言語が使われる多言語国家で、ヒンディー語のほかにも多くの言語が公用語に指定されている。","民族と国家は、必ず一対一で対応していて、複数の民族からなる国は存在しない。"],"ans":3,"ex":["アメリカ合衆国やインドネシアなどのように、複数の民族からなる多民族国家は、世界に多い。"]},
+{"id":"ph132","th":"民族・言語・宗教","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、先住民について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX ニュージーランドの先住民は、マオリである。\nY オーストラリアの先住民は、イヌイットである。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":1,"ex":["Xは正しい。マオリは、ニュージーランドの先住民である。","Yは誤り。オーストラリアの先住民は、アボリジニである。イヌイットは、北極海沿岸のカナダやグリーンランドなどに住む先住民である。"],"fix":true},
+{"id":"ph133","th":"民族・言語・宗教","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、宗教の習慣について述べた文である。最も適当なものを一つ選べ。","opts":["イスラームの信者(ムスリム)は、1日5回、聖地メッカの方向に向かって礼拝する。","ヒンドゥー教徒は、牛を神聖なものとするため、牛肉を好んで食べる。","仏教徒は、断食月(ラマダーン)の間、日中の飲食を断つ。","ユダヤ教の聖典は、コーランである。"],"ans":0,"ex":["断食月(ラマダーン)は、イスラームの習慣である。コーランはイスラームの聖典で、ヒンドゥー教徒は牛肉を食べないことが多い。"]},
+{"id":"ph134","th":"防災・地図・GIS","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、地形図の読み取りについて述べた文である。適当でないものを一つ選べ。","opts":["2万5千分の1の地形図上で4cmの長さは、実際の距離で1kmにあたる。","等高線の間隔が狭いところほど、傾斜が急である。","谷では、等高線が標高の高いほうに向かって弧を描く。","尾根では、等高線が標高の高いほうに向かって張り出す形になる。"],"ans":3,"ex":["尾根では、等高線が標高の低いほうに向かって張り出す。標高の高いほうに向かって弧を描くのは、谷である。","2万5千分の1の地形図では、4cmが1km(25000×4cm=1km)にあたる。"]},
+{"id":"ph135","th":"防災・地図・GIS","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、ハザードマップとGISについて述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX ハザードマップは、災害が起こったあとの実際の被害の範囲を記録した地図で、将来の被害の予測は示さない。\nY ハザードマップには、避難場所や避難経路が示されることが多い。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":2,"ex":["Xは誤り。ハザードマップは、洪水や津波、土砂災害などが起こったときの被害の予測や、危険な場所を示した地図である。","Yは正しい。ハザードマップには、被害が予測される範囲のほか、避難場所や避難経路などが示されている。"],"fix":true},
+{"id":"ph136","th":"防災・地図・GIS","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、地震と津波について述べた文である。最も適当なものを一つ選べ。","opts":["津波は、おもに海底で起こる地震によって海水が持ち上げられて発生し、海岸に近づくと波高が高くなる。","液状化は、山地の固い岩盤で起こりやすい現象である。","津波は、海岸に近づくと、波の速さが速くなり、波高が低くなる。","震度は、地震そのものの規模を表す指標である。"],"ans":0,"ex":["液状化は、地下水位の高い砂地盤の埋立地などで起こりやすい。津波は、海岸に近づくと、波の速さは遅くなり、波高が高くなる。地震そのものの規模を表すのは、マグニチュードである。"]},
+{"id":"ph137","th":"防災・地図・GIS","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、火山災害について述べた文である。適当でないものを一つ選べ。","opts":["火砕流は、高温の火山灰や岩石、火山ガスなどが、斜面を高速で流れ下る現象である。","溶岩流は、噴火で流れ出た溶岩が、斜面を流れ下る現象である。","火山泥流は、火山灰などが雨や融雪水と混ざって、流れ下る現象である。","火山の周辺に住む人は、噴火による被害を受けるおそれのある範囲を、事前に知ることはできない。"],"ans":3,"ex":["火山ハザードマップには、噴火の際に火砕流や溶岩流などが及ぶと予測される範囲が示されている。事前に知ることができる。"]},
+{"id":"ph138","th":"防災・地図・GIS","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の文X・Yは、洪水と土砂災害について述べたものである。X・Yの正誤の組合せとして正しいものを、下の①〜④のうちから一つ選べ。\nX 日本の洪水は、冬の季節風による雪解けの時期に、最も多く発生する。\nY 地すべりは、傾斜が緩やかな平野で、固い地盤の場所に起こりやすい。","opts":["X 正、Y 正","X 正、Y 誤","X 誤、Y 正","X 誤、Y 誤"],"ans":3,"ex":["Xは誤り。日本の洪水は、梅雨前線や台風による大雨で河川が増水して起こることが多い。","Yは誤り。地すべりは、山地や丘陵の斜面で、地層がすべりやすい場所などで起こりやすい。"],"fix":true},
+{"id":"ph139","th":"防災・地図・GIS","fmt":"phchoice","imgs":[],"nm":[],"lead":"次の①〜④は、GPS(全地球測位システム)について述べた文である。最も適当なものを一つ選べ。","opts":["人工衛星からの電波を受信して、位置を求めるシステムで、カーナビゲーションやスマートフォンの地図などに利用される。","地上の電波塔のみを使って、位置を求めるシステムである。","日本の気象衛星ひまわりの電波を使って、雲の動きを調べるシステムである。","地震の揺れを観測して、震源の位置を求めるシステムである。"],"ans":0,"ex":["GPSは、複数の人工衛星からの電波を受信して、受信機の位置を測定する。GIS(地理情報システム)の位置情報の入力にも利用される。"]}
 ];
 var SQM = {fish3:"t",pulp2:"gt",co2a:"t",rice:"tg",wheat:"tg",soy:"gg",drink:"ggg",crops:"t",sheep:"gg",beef:"gg",pig:"gg",fish:"t",wood:"gg",coal:"tg",oil:"gt",power:"t",gas:"gg",mineral:"gg",car:"tg",food:"gg",ship:"gg",age:"tt",urban:"t",age2:"t",ind2:"t",urban2:"t",rice2:"t",power2:"t",food2:"g",coal2:"t",ene2:"t",corn:"gg",cotton:"gg",tuber:"gg",trop:"gg",bauxite:"gg",oil3:"gg",meat:"gg",butter:"gg",wine:"gg",sugar:"gg",power3:"t",trade2:"t",net2:"t",car2:"t",urban3:"t",gas3:"gg",iron2:"gg",copper3:"t",ship2:"gg",ind3:"t",urban4:"t",power4:"t",peanut:"gg",pop3:"t",tr1:"t",tr2:"t",tr3:"t",tr4:"t",tr5:"t",tr6:"t",tr7:"t",tr8:"g",steel1:"tt",tex1:"ttt",tex2:"gt",port1:"t",port2:"t",tel1:"tt",gni1:"gg",ref1:"tt",pulp1:"gt",forest1:"t",uran1:"tt",tri1:"g",tri2:"g",pyr1:"g",pyr2:"g",fish2:"t",tour1:"t",tour2:"t",tour3:"tt",tour4:"tt",out1:"t",out2:"t",tour5:"t",opec1:"t",opec2:"t",opec3:"t",opec4:"t",jpoil:"t",jpgas:"tg",oilc1:"t",oilc2:"t",bio1:"ggg"};
 SQS.forEach(function(q){ var m = SQM[q.id] || ""; (q.stats||[]).forEach(function(sp, i){ if(m.charAt(i)) sp.m = m.charAt(i); }); });
@@ -3270,7 +3350,7 @@ var SQ = (function(){
     if(S.ans) return; S.ans = true;
     var p = S.cur, ok = p.opts[i].ok;
     if(ok) S.ok++;
-    if(p.q && p.q.id) markDone("s", p.q.id);
+    if(p.q && p.q.id){ markDone("s", p.q.id); if(!ok) markWrongEver("s", p.q.id); }
     var bs = $("sq-opts").querySelectorAll(".sq-nb, .sq-opt");
     function colMark(k, cl){ Array.prototype.forEach.call($("sq-opts").querySelectorAll('[data-c="' + k + '"]'), function(e){ e.classList.add(cl); }); }
     for(var k = 0; k<bs.length; k++){ bs[k].disabled = true; if(p.opts[k].ok){ bs[k].classList.add("ok"); colMark(k, "ok"); } }
@@ -3278,7 +3358,8 @@ var SQ = (function(){
     var q = p.q;
     var rev = p.ph ? p.rev : p.ord.map(function(n, j){ return L[j] + ' = ' + esc(n) + (p.kOf ? '(' + p.kOf[q.ans.indexOf(n)] + ')' : ""); }).join(" ・ ");
     $("sq-fb").className = "sq-fb " + (ok ? "ok" : "ng");
-    $("sq-fb").innerHTML = '<p class="sq-v">' + (ok ? "正解" : "不正解") + '</p><p class="sq-rev">' + rev + '</p>' + p.ex.map(function(t){ return '<p>' + hl(esc(t)) + '</p>'; }).join("");
+    $("sq-fb").innerHTML = '<p class="sq-v">' + (ok ? "正解" : "不正解") + '</p><p class="sq-rev">' + rev + '</p>' + p.ex.map(function(t){ return '<p>' + hl(esc(t)) + '</p>'; }).join("") + (q.id ? memoHtml("s|" + q.id) : "");
+    if(q.id) memoBind($("sq-fb"));
     markEx(p);
     $("sq-score").textContent = "正解 " + S.ok;
     $("sq-next").textContent = S.i+1>=S.list.length ? "結果を見る" : "次の問題"; $("sq-next").hidden = false;
@@ -3376,16 +3457,19 @@ function buildSqChips(){
 $("sq-all-on").addEventListener("click", function(){ sqSel = {}; buildSqChips(); refreshStart(); });
 $("sq-all-off").addEventListener("click", function(){ SQ.genres().forEach(function(x){ sqSel[x.g] = false; }); buildSqChips(); refreshStart(); });
 function buildAnsChips(isS){
-  var un = 0, dn = 0;
-  if(isS){ SQ.pool(sqThs(), true).forEach(function(q){ if(isDone("s", q.id)) dn++; else un++; }); }
-  else{ items().forEach(function(c){ if(!(inScope(c) && state.regions[groupOf(c)])) return; if(isDone("c", wid(c))) dn++; else un++; }); }
+  var un = 0, dn = 0, wr = 0;
+  if(isS){ SQ.pool(sqThs(), true).forEach(function(q){ if(isDone("s", q.id)) dn++; else un++; if(isWrongEver("s", q.id)) wr++; }); }
+  else{ items().forEach(function(c){ if(!(inScope(c) && state.regions[groupOf(c)])) return; if(isDone("c", wid(c))) dn++; else un++; if(isWrongEver("c", wid(c))) wr++; }); }
   var box = $("ans-chips"); box.innerHTML = "";
-  [["un","未解答",un],["dn","既解答",dn]].forEach(function(x){
+  [["un","未解答",un],["dn","既解答",dn],["wr","誤答",wr]].forEach(function(x){
     var b = document.createElement("button"); b.type = "button"; b.className = "chip";
     b.setAttribute("aria-pressed", ansSel[x[0]] ? "true" : "false"); b.innerHTML = x[1] + '<span class="n">' + x[2] + '</span>';
     b.addEventListener("click", function(){ ansSel[x[0]] = !ansSel[x[0]]; refreshStart(); });
     box.appendChild(b);
   });
+  var nt = document.createElement("p"); nt.className = "src-note"; nt.style.cssText = "width:100%;margin:6px 0 0";
+  nt.textContent = "※「誤答」は１度でも間違えた問題で、正解数は関係ありません。";
+  box.appendChild(nt);
 }
 function refreshStart(){
   var isL = state.mode==="legend", isS = state.mode==="stat";
@@ -3534,6 +3618,7 @@ function answer(name){
     wrong = wrong.filter(function(id){ return id!==wid(city); });
   }else{
     state.miss.push(city);
+    markWrongEver("c", wid(city));
     if(wrong.indexOf(wid(city))<0) wrong.push(wid(city));
   }
   saveWrong(wrong);
@@ -3655,9 +3740,11 @@ function renderExplain(city, right, picked){
   ex.innerHTML =
     '<div class="explain">' + verdict +
     detailBody(city, isC, "") +
+    memoHtml("c|" + wid(city)) +
     '<div class="actions"><button class="btn" id="next" type="button">' + (last ? "結果を見る" : "次の問題へ") + '</button></div>' +
     '</div>';
   ex.hidden = false;
+  memoBind(ex);
   $("next").addEventListener("click", function(){
     if(last){ finish(); } else { state.idx++; showQuestion(); }
   });
