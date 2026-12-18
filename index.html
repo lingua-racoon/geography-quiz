@@ -162,6 +162,7 @@ body.nob .map .datamaps-subunit{stroke:none!important}
 .sq-map .ov-border{display:none!important}
 #screen-start,#screen-atlas,#screen-stats{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #screen-start input,#screen-start textarea{-webkit-user-select:text;user-select:text}
+#screen-start,#screen-list,#screen-detail{touch-action:pan-x pan-y}
 .sq-cl{margin:8px 0 10px}
 .sq-clb{font:inherit; font-size:14px; padding:8px 14px; border:1px solid #9aa9b3; border-radius:8px; background:#fff; color:#124; cursor:pointer}
 .sq-cllg{display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:8px; font-size:12px}
@@ -4482,6 +4483,20 @@ try{ if("serviceWorker" in navigator && /^https?:/.test(location.protocol)) navi
 
 
 
+})();
+</script>
+<script>
+/* ホーム画面・収録一覧ではピンチズーム/ダブルタップズームを無効にする */
+(function(){
+  function noZoomScreen(){
+    var ids = ["screen-start","screen-list","screen-detail"];
+    for(var i=0;i<ids.length;i++){ var e = document.getElementById(ids[i]); if(e && !e.hidden) return true; }
+    return false;
+  }
+  ["gesturestart","gesturechange","gestureend"].forEach(function(t){ document.addEventListener(t, function(e){ if(noZoomScreen()) e.preventDefault(); }, {passive:false}); });
+  document.addEventListener("touchmove", function(e){ if(e.touches && e.touches.length>1 && noZoomScreen()) e.preventDefault(); }, {passive:false});
+  var last = 0;
+  document.addEventListener("touchend", function(e){ var n = Date.now(); if(n-last<350 && noZoomScreen() && !(e.target.closest && e.target.closest("input,textarea"))) e.preventDefault(); last = n; }, {passive:false});
 })();
 </script>
 
