@@ -408,7 +408,7 @@ body.nob .ov-border{display:none}
     <div class="chips" id="atlas-regions"></div>
     <div class="map-wrap" style="margin-top:14px"><div class="map" id="amap"></div></div>
     <div class="layers" id="atlas-layers"></div>
-    <div class="actions"><button class="btn ghost" id="atlas-back" type="button">設定に戻る</button></div>
+    <div class="actions"><button class="btn ghost" id="atlas-back" type="button">ホームに戻る</button></div>
   </section>
 
   <!-- 重要統計一覧 -->
@@ -416,7 +416,7 @@ body.nob .ov-border{display:none}
     <p class="eyebrow">重要統計一覧</p>
     <div class="chips" id="stats-tabs" style="margin-top:10px"></div>
     <div id="stats-body"></div>
-    <div class="actions"><button class="btn ghost" id="stats-back" type="button">設定に戻る</button></div>
+    <div class="actions"><button class="btn ghost" id="stats-back" type="button">ホームに戻る</button></div>
   </section>
 
   <!-- 収録一覧 -->
@@ -437,7 +437,7 @@ body.nob .ov-border{display:none}
     <input type="search" id="list-q" class="lsearch" placeholder="国名・都市名・読み・首都で検索" autocomplete="off" aria-label="収録一覧を検索">
     <p style="margin:10px 0 0"><button class="chip" id="list-hide" type="button" aria-pressed="false">答えを隠す</button> <span class="src-note">隠したあとは、答えの部分をタップすると見えます。名前をタップすると、詳細が開きます。</span></p>
     <div class="lst" id="list-body"></div>
-    <div class="actions"><button class="btn ghost" id="list-back" type="button">設定に戻る</button></div>
+    <div class="actions"><button class="btn ghost" id="list-back" type="button">ホームに戻る</button></div>
   </section>
 
   <!-- 凡例クイズ -->
@@ -491,7 +491,7 @@ body.nob .ov-border{display:none}
     <div class="actions">
       <button class="btn" id="r-again" type="button">もう一度</button>
       <button class="btn ghost" id="r-weak" type="button" hidden>間違えた問題を復習</button>
-      <button class="btn ghost" id="r-home" type="button">設定に戻る</button>
+      <button class="btn ghost" id="r-home" type="button">ホームに戻る</button>
     </div>
   </section>
 
@@ -1476,7 +1476,7 @@ var LQ = (function(){
       $("lq-opts").innerHTML = ""; $("lq-legend").innerHTML = "";
       $("lq-q").textContent = "結果:" + S.n + "問中 " + S.score + "問正解";
       $("lq-fb").textContent = S.score===S.n ? "全問正解です。" : "間違えた区分は、地図の凡例を見直しておきましょう。";
-      $("lq-next").textContent = "設定に戻る"; S.idx = S.n; return;
+      $("lq-next").textContent = "ホームに戻る"; S.idx = S.n; return;
     }
     S.idx++; question();
   }
